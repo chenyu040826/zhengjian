@@ -128,16 +128,16 @@
 
   .actions {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     margin-top: 22px;
   }
 
   .btn {
     flex: 1;
-    padding: 11px 16px;
+    padding: 11px 6px;
     border: 0;
     border-radius: 10px;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 500;
     cursor: pointer;
     background: #f1f5f9;
@@ -147,6 +147,7 @@
   }
   .btn:hover { background: #e2e8f0; }
   .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .55; cursor: wait; }
 
   .btn.primary {
     background: #2563eb;
@@ -223,7 +224,6 @@
   }
   .zoom-fit:hover { background: #e2e8f0; }
 
-  /* 固定视窗：预览画面永远不变 */
   .preview-frame {
     width: 100%;
     display: flex;
@@ -282,7 +282,7 @@
 <div class="page">
   <header>
     <h1>身份证打印排版</h1>
-    <p class="sub">上传正反面照片，自动生成 A4 版面 —— 正反面上下居中排列，大小与间距均可调，直接打印即可。</p>
+    <p class="sub">上传正反面照片，自动生成 A4 版面 —— 正反面上下居中排列，大小与间距均可调，支持导出 PNG / PDF 或直接打印。</p>
   </header>
 
   <div class="main">
@@ -315,13 +315,15 @@
       </div>
 
       <div class="tip">
-        右侧「<strong>身份证大小</strong>」调的是<strong>两张照片边框的实际毫米尺寸</strong>（同时改变打印结果）。<br>
-        预览窗口固定不动，只显示中央区域；导出永远是 A4 整页（210×297mm），不受预览影响。
+        右侧「<strong>身份证大小</strong>」调的是<strong>两张照片边框的实际毫米尺寸</strong>。<br>
+        预览窗口固定不动，只显示中央区域；导出永远是 A4 整页（210×297mm）。<br>
+        <strong>PDF</strong> 更适合发给打印店或存档；<strong>PNG</strong> 方便二次编辑。
       </div>
 
       <div class="actions">
-        <button class="btn primary" id="btnDownload">下载 A4 图片</button>
-        <button class="btn" id="btnPrint">打 印 A4</button>
+        <button class="btn primary" id="btnDownload" title="下载 A4 PNG 图片">PNG</button>
+        <button class="btn primary" id="btnPdf" title="下载 A4 PDF 文件">PDF</button>
+        <button class="btn" id="btnPrint" title="打印 A4">打印</button>
       </div>
     </div>
 
@@ -361,7 +363,8 @@
   </div>
 
   <p class="footnote">
-    导出图片尺寸固定为 2480×3508 px（A4 @ 300 DPI）。打印时选择 A4 纸张、缩放设为「实际大小 / 100%」，不要选「适应页面」。
+    PNG 导出为 2480×3508 px（A4 @ 300 DPI）· PDF 导出为 A4 单页 PDF（内嵌 300 DPI 图像）<br>
+    打印时选择 A4 纸张、缩放设为「实际大小 / 100%」，不要选「适应页面」。
   </p>
 </div>
 
@@ -370,15 +373,20 @@
   'use strict';
 
   /* ============ 常量 ============ */
-  const A4_W = 210, A4_H = 297;      // A4 尺寸 (mm) —— 永远不变
+  const A4_W = 210, A4_H = 297;      // A4 尺寸 (mm)
   const STD_W = 85.6, STD_H = 54;    // 标准身份证尺寸 (mm)
   const EXPORT_DPI = 300;
   const RENDER_W = 1400;
 
-  /* 固定预览视窗（mm）：永远显示 A4 中央这块区域，不随卡片变化 */
+  /* PDF 内部用 pt（1 pt = 1/72 inch） */
+  const PT_PER_MM = 72 / 25.4;
+  const PAGE_W_PT = A4_W * PT_PER_MM;   // 595.2756
+  const PAGE_H_PT = A4_H * PT_PER_MM;   // 841.8898
+
+  /* 固定预览视窗（mm） */
   const VIEW_W = 170, VIEW_H = 230;
 
-  /* 默认值 —— 按你的要求 */
+  /* 默认值 */
   const DEFAULT_SIZE_PCT = 120;
   const DEFAULT_GAP_MM   = 25;
 
@@ -422,6 +430,11 @@
     return t.toDataURL('image/jpeg', 0.72);
   }
 
+  function todayStamp() {
+    const d = new Date();
+    return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+  }
+
   /* ============ 当前卡片尺寸（mm） ============ */
   function getCardSize() {
     const s = state.sizePct / 100;
@@ -444,12 +457,7 @@
   function getViewBox() {
     const cx = A4_W / 2;
     const cy = A4_H / 2;
-    return {
-      x: cx - VIEW_W / 2,
-      y: cy - VIEW_H / 2,
-      w: VIEW_W,
-      h: VIEW_H
-    };
+    return { x: cx - VIEW_W / 2, y: cy - VIEW_H / 2, w: VIEW_W, h: VIEW_H };
   }
 
   /* ============ 绘制场景（A4 坐标系，mm） ============ */
@@ -676,7 +684,7 @@
   previewCanvas.addEventListener('pointerup', endDrag);
   previewCanvas.addEventListener('pointercancel', endDrag);
 
-  /* ============ 导出：永远是整页 A4 ============ */
+  /* ============ 导出：整页 A4 ============ */
   function renderToA4(canvas, guides) {
     const ppm = EXPORT_DPI / 25.4;
     canvas.width  = Math.round(A4_W * ppm);
@@ -691,6 +699,7 @@
     ctx.restore();
   }
 
+  /* ============ 下载 PNG ============ */
   document.getElementById('btnDownload').addEventListener('click', () => {
     if (!state.front.img && !state.back.img) {
       alert('请先上传身份证照片');
@@ -702,10 +711,8 @@
     c.toBlob(blob => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const d = new Date();
-      const stamp = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
       a.href = url;
-      a.download = `身份证打印_A4_${stamp}.png`;
+      a.download = `身份证打印_A4_${todayStamp()}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -713,6 +720,127 @@
     }, 'image/png');
   });
 
+  /* ============ 手写 PDF 生成（不依赖外部库） ============ */
+  function buildPdf(jpegBytes, imgW, imgH) {
+    const encoder = new TextEncoder();
+    const chunks = [];
+    let offset = 0;
+
+    function push(data) {
+      if (typeof data === 'string') data = encoder.encode(data);
+      chunks.push(data);
+      offset += data.length;
+    }
+
+    const offsets = {};
+
+    // Header
+    push('%PDF-1.4\n');
+    // 二进制注释标记（直接写字节避免 UTF-8 编码破坏）
+    push(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+
+    // 1: Catalog
+    offsets[1] = offset;
+    push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+    // 2: Pages
+    offsets[2] = offset;
+    push('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+    // 3: Page（图像铺满整页）
+    offsets[3] = offset;
+    push(
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R' +
+      ` /MediaBox [0 0 ${PAGE_W_PT} ${PAGE_H_PT}]` +
+      ' /Contents 4 0 R' +
+      ' /Resources << /XObject << /Im0 5 0 R >> >>' +
+      ' >>\nendobj\n'
+    );
+
+    // 4: Contents stream —— 用 cm 把图像单位方框映射到整页
+    const content = `q\n${PAGE_W_PT} 0 0 ${PAGE_H_PT} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentBytes = encoder.encode(content);
+    offsets[4] = offset;
+    push(`4 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);
+    push(contentBytes);
+    push('\nendstream\nendobj\n');
+
+    // 5: Image XObject —— 用 DCTDecode 直接嵌入 JPEG 原始字节
+    offsets[5] = offset;
+    push(
+      '5 0 obj\n<< /Type /XObject /Subtype /Image' +
+      ` /Width ${imgW} /Height ${imgH}` +
+      ' /ColorSpace /DeviceRGB /BitsPerComponent 8' +
+      ` /Filter /DCTDecode /Length ${jpegBytes.length}` +
+      ' >>\nstream\n'
+    );
+    push(jpegBytes);
+    push('\nendstream\nendobj\n');
+
+    // xref 表（每条 20 字节）
+    const xrefOffset = offset;
+    push('xref\n0 6\n');
+    push('0000000000 65535 f \n');
+    for (let i = 1; i <= 5; i++) {
+      push(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+    }
+
+    // trailer
+    push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+    // 合并
+    const out = new Uint8Array(offset);
+    let pos = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, pos);
+      pos += chunk.length;
+    }
+    return out;
+  }
+
+  /* ============ 下载 PDF ============ */
+  const btnPdf = document.getElementById('btnPdf');
+  btnPdf.addEventListener('click', async () => {
+    if (!state.front.img && !state.back.img) {
+      alert('请先上传身份证照片');
+      return;
+    }
+
+    const originalText = btnPdf.textContent;
+    btnPdf.disabled = true;
+    btnPdf.textContent = '…';
+
+    try {
+      const c = document.createElement('canvas');
+      renderToA4(c, false);
+
+      // 转 JPEG（质量 0.95，兼顾体积与打印清晰度）
+      const blob = await new Promise((resolve, reject) => {
+        c.toBlob(b => b ? resolve(b) : reject(new Error('toBlob 失败')), 'image/jpeg', 0.95);
+      });
+      const jpegBytes = new Uint8Array(await blob.arrayBuffer());
+
+      const pdfBytes = buildPdf(jpegBytes, c.width, c.height);
+      const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
+
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `身份证打印_A4_${todayStamp()}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (err) {
+      console.error(err);
+      alert('PDF 生成失败：' + (err && err.message ? err.message : err));
+    } finally {
+      btnPdf.disabled = false;
+      btnPdf.textContent = originalText;
+    }
+  });
+
+  /* ============ 打印 ============ */
   document.getElementById('btnPrint').addEventListener('click', () => {
     if (!state.front.img && !state.back.img) {
       alert('请先上传身份证照片');
